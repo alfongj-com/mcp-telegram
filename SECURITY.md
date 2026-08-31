@@ -4,7 +4,7 @@
 
 The hosted v2 implementation is pre-production. It must not be connected to either primary Telegram account until all release gates below pass and a focused re-review finds no unresolved critical or high-severity issue in the deployable graph.
 
-The current deployable checkpoint is a protected, locked gateway preview. It contains no Telegram credentials or live data. Fixture-based OAuth tests are not evidence that a particular identity provider or agent has completed a real login. The current WorkOS claim assumptions are unverified, and any Descope adapter must wait for provider provisioning and a new focused review.
+The current deployable checkpoint is a protected, locked gateway test deployment. It contains no Telegram credentials or live data. A Vercel production-slot label is not permission to activate Telegram. Fixture-based OAuth tests are not evidence that a particular identity provider or agent has completed a real login. The current WorkOS claim assumptions are unverified, and any Descope adapter must wait for provider provisioning and a new focused review.
 
 The worker's live entry point remains disabled pending the durable backend, independent approval authority, and live transport failure-injection tests. Review found direct payload-logging paths and uncertain reconnect controls in archived GramJS. The worker has been migrated to the exact-pinned maintained `teleproto` fork, with narrow RPC calls and a focused source review. Registry signatures verify package integrity, not absence of bugs; the replacement itself currently has no published build attestation. A zero-advisory npm audit is not a complete dependency audit.
 

@@ -4,7 +4,7 @@ Reviewed on 2026-08-31. This is a breaking security-foundation branch derived fr
 
 ## What can run now
 
-The Vercel application contains a single status tool behind mandatory account-bound authentication. It has no Telegram credential, connection, message queue, or send path. Only a protected, locked preview is approved while real OAuth-provider compatibility is unresolved.
+The Vercel application contains a single status tool behind mandatory account-bound authentication. It has no Telegram credential, connection, message queue, or send path. Only a protected, locked test deployment is approved while real OAuth-provider compatibility is unresolved. Vercel automatically labels a project's first deployment as production; that platform label does not make this application ready for real accounts.
 
 The worker and nine-tool contract are implemented and tested separately. The worker CLI is unconditionally blocked before configuration, Keychain reads, or networking. There is no environment-variable bypass. Removing that gate requires a reviewed code change after the remaining release gates pass.
 
