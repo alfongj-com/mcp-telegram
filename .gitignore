@@ -1,35 +1,35 @@
 node_modules/
 dist/
+.next/
+.vercel/
+coverage/
+
+# Environment and package-manager credentials
 .env
+.env.*
+!.env.example
 .npmrc
+
+# Telegram and approval secrets must never enter Git
+*.session
+*.session-journal
+.telegram-session*
+telegram-session*
+qr-login.*
+*.key
+*.pem
+*.p12
+*.sqlite
+*.sqlite3
+*.db
+
+# Local state and generated output
+.hosted-worker/
+.ralphex/
 mcp.json
-.telegram-session
-qr-login.html
-qr-login.png
-.npmrc
-
-# Compiled binaries
-mcp-telegram-bin
-mcp-telegram-login
-mcp-telegram-linux-*
-mcp-telegram-darwin-*
-mcp-telegram-windows-*
-mcp-telegram-login-*
-
-# Bun
-
-docs/.vitepress/dist
-docs/.vitepress/cache
-
-# Changelog pages are generated from CHANGELOG.md by scripts/gen-changelog-docs.ts
-# (predocs:build). Derived artifact — source of truth is CHANGELOG.md.
+manifest.json
+docs/.vitepress/dist/
+docs/.vitepress/cache/
 docs/changelog.md
 docs/ru/changelog.md
 docs/zh/changelog.md
-
-# Ralphex (autonomous execution loop) — local only
-.ralphex/
-coverage/
-
-# Output of `mcp-telegram-manifest` CLI
-manifest.json

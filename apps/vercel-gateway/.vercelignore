@@ -1,0 +1,9 @@
+.env
+.env.*
+.vercel
+.next
+node_modules
+coverage
+tests
+*.tsbuildinfo
+README.md

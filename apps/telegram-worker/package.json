@@ -1,0 +1,35 @@
+{
+  "name": "@alfongj/telegram-worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Fixed-account outbound Telegram worker for the hosted MCP gateway",
+  "main": "dist/main.js",
+  "bin": {
+    "telegram-hosted-worker": "dist/main.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test src/*.test.ts",
+    "audit": "npm audit --audit-level=low",
+    "audit:signatures": "npm audit signatures",
+    "smoke": "node --input-type=module --eval \"await import('./dist/model.js'); await import('./dist/main.js')\"",
+    "verify": "npm run typecheck && npm test && npm run build && npm run smoke && npm run audit",
+    "start": "node dist/main.js"
+  },
+  "dependencies": {
+    "@alfongj/telegram-hosted-contracts": "file:../../packages/hosted-contracts",
+    "big-integer": "1.6.52",
+    "teleproto": "1.229.0",
+    "zod": "4.5.4"
+  },
+  "devDependencies": {
+    "@types/node": "26.4.0",
+    "tsx": "4.23.13",
+    "typescript": "7.0.2"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

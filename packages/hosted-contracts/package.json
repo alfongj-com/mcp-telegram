@@ -1,0 +1,40 @@
+{
+  "name": "@alfongj/telegram-hosted-contracts",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Security boundary contracts for the hosted Telegram MCP v1.",
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "audit": "npm audit --audit-level=low",
+    "build": "tsc -p tsconfig.build.json",
+    "prepare": "npm run build",
+    "runtime-smoke": "node test/runtime-smoke.mjs",
+    "test": "tsx --test test/**/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "verify": "npm run typecheck && npm run build && npm run runtime-smoke && npm test && npm run audit"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "zod": "4.5.4"
+  },
+  "devDependencies": {
+    "@types/node": "26.4.0",
+    "tsx": "4.23.13",
+    "typescript": "7.0.2"
+  }
+}

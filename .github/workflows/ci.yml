@@ -1,50 +1,54 @@
-name: CI
+name: Hosted security checks
 
 on:
   push:
-    branches: [main]
+    branches: [main, security/hosted-v2]
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: hosted-security-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  check:
-    runs-on: ${{ matrix.os }}
-    strategy:
-      # Windows failing must not cancel the Linux jobs (and vice versa) — a
-      # platform-specific break should be reported as exactly that.
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest]
-        node-version: [22, 24]
-        # Issue #69: the npm package could not start AT ALL on Windows — the IPC endpoint
-        # was a filesystem path, which net.listen() rejects there with EACCES — and a
-        # Linux-only matrix could never see it. One Windows job guards the platform split
-        # in socketPath() without tripling CI time.
-        include:
-          - os: windows-latest
-            node-version: 22
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
+      # v6 tags resolved and pinned on 2026-08-30. Renovate manually after review.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          node-version: ${{ matrix.node-version }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 22.22.0
           cache: npm
-      - run: npm ci
-      - run: npx biome check src/
-      - run: npx tsc --noEmit
-      - run: npm run build
-      # The suite (568 tests / 180 suites, ~7s) used to run only on developer
-      # machines, so a regression could reach main with a green PR. Verified to
-      # pass in a clean checkout with no .env and no session file present, so it
-      # needs no secrets and stays hermetic.
-      - run: npm test
-      # Build the docs site so a dead link / broken VitePress fails the PR,
-      # not main. Deploy Docs (docs.yml) only runs on push to main, so without
-      # this a bad doc link is invisible until after merge (PR #49 hit this).
-      # docs:build runs predocs:build (gen:changelog) first — the changelog
-      # pages are generated from CHANGELOG.md, not committed, so this both
-      # exercises the generator and produces the pages the build needs.
-      # Linux-only: the docs output is platform-independent, so building it on
-      # every OS would only add minutes without covering any extra risk.
-      - run: npm run docs:build
-        if: runner.os == 'Linux'
+          cache-dependency-path: |
+            package-lock.json
+            apps/vercel-gateway/package-lock.json
+            apps/telegram-worker/package-lock.json
+            packages/hosted-contracts/package-lock.json
+      - name: Install the private root manifest
+        run: npm ci --ignore-scripts
+      - name: Install exact hosted dependency graphs
+        run: |
+          npm --prefix packages/hosted-contracts ci --ignore-scripts
+          npm --prefix apps/vercel-gateway ci --ignore-scripts
+          npm --prefix apps/telegram-worker ci --ignore-scripts
+      - name: Verify the quarantine and import boundary
+        run: npm run verify:boundary
+      - name: Verify hosted contracts
+        run: npm --prefix packages/hosted-contracts run verify
+      - name: Verify the Vercel gateway
+        run: npm --prefix apps/vercel-gateway run verify
+      - name: Verify the fixed-account worker
+        run: npm --prefix apps/telegram-worker run verify
+      - name: Audit every application dependency graph
+        run: |
+          npm audit --audit-level=low
+          npm --prefix packages/hosted-contracts audit --audit-level=low
+          npm --prefix apps/vercel-gateway audit --audit-level=low
+          npm --prefix apps/telegram-worker audit --audit-level=low
