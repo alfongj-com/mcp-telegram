@@ -1,83 +1,17 @@
 {
-  "name": "@overpod/mcp-telegram",
-  "version": "1.41.6",
-  "mcpName": "io.github.mcp-telegram/mcp-telegram",
-  "description": "MCP server for Telegram userbot — messages, media, reactions, polls & more. Built on GramJS/MTProto.",
-  "type": "module",
-  "main": "dist/index.js",
-  "exports": {
-    ".": "./dist/index.js",
-    "./service": "./dist/telegram-client.js",
-    "./manifest": "./dist/manifest.js"
-  },
-  "bin": {
-    "mcp-telegram": "dist/cli.js",
-    "mcp-telegram-manifest": "dist/manifest.js"
-  },
-  "files": [
-    "dist",
-    "README.md",
-    "LICENSE",
-    "CHANGELOG.md"
-  ],
-  "scripts": {
-    "dev": "tsx watch src/index.ts",
-    "start": "node dist/index.js",
-    "login": "node dist/qr-login-cli.js",
-    "clean": "node --eval \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
-    "prebuild": "npm run clean",
-    "build": "tsc && node --eval \"for (const f of ['dist/cli.js','dist/manifest.js','dist/qr-login-cli.js']) require('node:fs').chmodSync(f, 0o755)\"",
-    "typecheck": "tsc --noEmit",
-    "prepublishOnly": "npm run build",
-    "lint": "biome check src/",
-    "lint:fix": "biome check --fix src/",
-    "format": "biome format --write src/",
-    "test": "tsx --test \"src/**/*.test.ts\"",
-    "test:watch": "tsx --test --watch \"src/**/*.test.ts\"",
-    "test:coverage": "c8 --all --src src --exclude \"src/**/*.test.ts\" --reporter=text tsx --test \"src/**/*.test.ts\"",
-    "gen:changelog": "tsx scripts/gen-changelog-docs.ts",
-    "predocs:dev": "npm run gen:changelog",
-    "docs:dev": "vitepress dev docs",
-    "predocs:build": "npm run gen:changelog",
-    "docs:build": "vitepress build docs",
-    "docs:preview": "vitepress preview docs"
-  },
-  "keywords": [
-    "mcp",
-    "mcp-server",
-    "model-context-protocol",
-    "telegram",
-    "gramjs",
-    "mtproto",
-    "userbot",
-    "claude",
-    "ai-tools"
-  ],
-  "author": "overpod",
+  "name": "mcp-telegram-secure-hosted",
+  "version": "2.0.0-alpha.1",
+  "private": true,
+  "description": "Security-focused hosted Telegram MCP gateway and fixed-account worker",
   "license": "MIT",
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/mcp-telegram/mcp-telegram.git"
+  "engines": {
+    "node": ">=22"
   },
-  "homepage": "https://github.com/mcp-telegram/mcp-telegram#readme",
-  "bugs": {
-    "url": "https://github.com/mcp-telegram/mcp-telegram/issues"
-  },
-  "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.30.0",
-    "big-integer": "^1.6.52",
-    "dotenv": "^17.4.2",
-    "qrcode": "^1.5.4",
-    "telegram": "^2.26.22",
-    "zod": "^4.4.3"
-  },
-  "devDependencies": {
-    "@biomejs/biome": "^2.5.10",
-    "@types/node": "^26.3.0",
-    "@types/qrcode": "^1.5.6",
-    "c8": "^12.0.0",
-    "tsx": "^4.23.12",
-    "typescript": "^7.0.2",
-    "vitepress": "^2.0.0-alpha.18"
+  "scripts": {
+    "verify": "npm run verify:boundary && npm run verify:contracts && npm run verify:gateway && npm run verify:worker",
+    "verify:boundary": "node scripts/verify-hosted-boundary.mjs",
+    "verify:contracts": "npm --prefix packages/hosted-contracts run verify",
+    "verify:gateway": "npm --prefix apps/vercel-gateway run verify",
+    "verify:worker": "npm --prefix apps/telegram-worker run verify"
   }
 }

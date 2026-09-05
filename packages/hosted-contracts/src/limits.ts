@@ -1,0 +1,23 @@
+/** Shared hard limits. Both the gateway and worker must enforce these. */
+export const HOSTED_V1_LIMITS = Object.freeze({
+  listChats: Object.freeze({ default: 20, max: 50 }),
+  listChatMembers: Object.freeze({ default: 50, max: 100 }),
+  listMessages: Object.freeze({ default: 20, max: 50 }),
+  searchMessages: Object.freeze({ default: 20, max: 50 }),
+  queryCharacters: 256,
+  messageCharacters: 4096,
+  opaqueCursorCharacters: 256,
+  displayNameCharacters: 256,
+  filenameCharacters: 255,
+  mimeTypeCharacters: 127,
+  usernameCharacters: 64,
+  descriptionCharacters: 4096,
+  approvalUrlCharacters: 2048,
+  approvalMaxLifetimeSeconds: 600,
+  maxMediaBytes: Number.MAX_SAFE_INTEGER,
+  maxImageDimensionPixels: 32_768,
+  maxMediaDurationSeconds: 604_800,
+  maxMemberCount: 1_000_000_000,
+  maxUnreadCount: 1_000_000_000,
+  maxRetryAfterSeconds: 86_400,
+} as const);
