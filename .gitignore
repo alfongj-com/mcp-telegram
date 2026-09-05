@@ -4,6 +4,10 @@ dist/
 .vercel/
 coverage/
 
+# Marketplace CLI-generated editor assistance is not application source.
+apps/vercel-gateway/.agents/
+apps/vercel-gateway/skills-lock.json
+
 # Environment and package-manager credentials
 .env
 .env.*

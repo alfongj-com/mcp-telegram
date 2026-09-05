@@ -135,3 +135,55 @@ test("gateway rejects declared oversized bodies without reading and cancels erro
     assert.equal(cancelled, true);
   }
 });
+
+test("gateway body deadline survives empty chunks that starve timers", async () => {
+  let cancelled = false;
+  let pulls = 0;
+  const body = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (++pulls > 2) { controller.close(); return; }
+      // A finite busy period makes the old timer-only reader miss its deadline
+      // without leaving a runaway stream if the regression returns.
+      const until = performance.now() + 20;
+      while (performance.now() < until) {}
+      controller.enqueue(new Uint8Array());
+      controller.enqueue(new Uint8Array([123, 125]));
+    },
+    cancel() { cancelled = true; return new Promise<void>(() => {}); },
+  });
+  const client = new HttpsGatewayJobClient({
+    account: "work", baseUrl: "https://example.test", token: "x".repeat(48), timeoutMs: 10,
+    fetchImpl: async () => new Response(body, { headers: { "content-type": "application/json" } }),
+  });
+  await assert.rejects(client.acquireLease(identity, new AbortController().signal),
+    (error) => error instanceof WorkerError && error.code === "UPSTREAM_TIMEOUT");
+  assert.equal(cancelled, true);
+});
+
+test("gateway reassembles tiny chunks and rejects dishonest lengths and malformed UTF-8", async () => {
+  const encoded = new TextEncoder().encode(JSON.stringify({
+    token: "lease-token-abcdefghijklmnopqrstuvwxyz012345", epoch: "7", expiresAt: "2026-08-30T12:00:30Z",
+  }));
+  const run = (bytes: Uint8Array, declaredLength = bytes.byteLength) => {
+    let offset = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (offset < bytes.length) controller.enqueue(bytes.subarray(offset, ++offset));
+        else controller.close();
+      },
+    });
+    return new HttpsGatewayJobClient({
+      account: "work", baseUrl: "https://example.test", token: "x".repeat(48), timeoutMs: 1_000,
+      fetchImpl: async () => new Response(body, { headers: {
+        "content-type": "application/json", "content-length": String(declaredLength),
+      } }),
+    }).acquireLease(identity, new AbortController().signal);
+  };
+  assert.equal((await run(encoded)).epoch, "7");
+  await assert.rejects(run(encoded, encoded.length + 1),
+    (error) => error instanceof WorkerError && error.code === "UPSTREAM_PROTOCOL_ERROR");
+  const invalidUtf8 = new Uint8Array(encoded);
+  invalidUtf8[15] = 0xff;
+  await assert.rejects(run(invalidUtf8),
+    (error) => error instanceof WorkerError && error.code === "UPSTREAM_PROTOCOL_ERROR");
+});

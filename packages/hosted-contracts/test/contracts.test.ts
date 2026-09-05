@@ -7,6 +7,7 @@ import {
   CanonicalPeerSchema,
   GetMessageInputSchema,
   GetSendStatusInputSchema,
+  GetSendStatusResultSchema,
   HOSTED_V1_LIMITS,
   ListChatMembersInputSchema,
   ListChatsInputSchema,
@@ -156,10 +157,18 @@ describe("bounded strict tool inputs", () => {
     assert.equal(OutboundMessageTextSchema.safeParse("x".repeat(4097)).success, false);
     assert.equal(OutboundMessageTextSchema.safeParse(" \n\t ").success, false);
     assert.equal(OutboundMessageTextSchema.safeParse("hello\u0000world").success, false);
+    assert.equal(OutboundMessageTextSchema.safeParse("hello\ud800world").success, false);
+    assert.equal(OutboundMessageTextSchema.safeParse("hello\udc00world").success, false);
+    assert.equal(OutboundMessageTextSchema.safeParse("hello 🌍").success, true);
   });
 
   it("requires canonical peers and positive message IDs", () => {
     assert.equal(GetMessageInputSchema.parse({ peer: "channel:9", messageId: 1 }).messageId, 1);
+    assert.equal(GetMessageInputSchema.safeParse({ peer: "channel:9", messageId: 2_147_483_647 }).success, true);
+    for (const messageId of [2_147_483_648, Number.MAX_SAFE_INTEGER]) {
+      assert.equal(GetMessageInputSchema.safeParse({ peer: "channel:9", messageId }).success, false);
+      assert.equal(ProposeReplyInputSchema.safeParse({ peer: "channel:9", replyToMessageId: messageId, text: "hello" }).success, false);
+    }
     assert.equal(
       GetMessageInputSchema.safeParse({ peer: "@channel", messageId: 1 }).success,
       false,
@@ -205,6 +214,16 @@ describe("bounded strict tool inputs", () => {
 });
 
 describe("safe bounded outputs", () => {
+  it("represents an uncertain send without incorrectly labelling it failed or sent", () => {
+    const status = {
+      actionId: ACTION_ID, account: "work", peer: "user:1", kind: "send",
+      updatedAt: "2026-09-05T00:00:00.000Z", status: "unknown",
+      message: "The send outcome is unknown. Check Telegram before proposing another message.",
+    };
+    assert(GetSendStatusResultSchema.safeParse(status).success);
+    assert(!GetSendStatusResultSchema.safeParse({ ...status, telegramMessageId: 1 }).success);
+    assert(!GetSendStatusResultSchema.safeParse({ ...status, message: "retry automatically" }).success);
+  });
   it("allows only credential-free HTTPS approval URLs", () => {
     assert.equal(
       ApprovalUrlSchema.safeParse("https://approval.example/actions/123?view=approval").success,

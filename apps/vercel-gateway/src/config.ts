@@ -5,7 +5,10 @@ export type GatewayEnvironment = "development" | "test" | "production";
 
 export interface GatewayConfig {
   readonly publicOrigin: string;
-  readonly authIssuer: string;
+  readonly descopeProjectId: string;
+  readonly workAuthIssuer: string;
+  readonly personalAuthIssuer: string;
+  readonly jwksUrl: string;
   readonly environment: GatewayEnvironment;
   readonly workAllowedSubjects: ReadonlySet<string>;
   readonly personalAllowedSubjects: ReadonlySet<string>;
@@ -54,8 +57,10 @@ function parseOrigin(name: string, raw: string | undefined, allowLocalHttp: bool
   return url.origin;
 }
 
-function parseRequiredList(name: string, raw: string | undefined): ReadonlySet<string> {
-  if (!raw) throw new GatewayConfigurationError(`${name} is required`);
+function parseAllowlist(name: string, raw: string | undefined): ReadonlySet<string> {
+  // An unconfigured account/client is denied, without preventing public OAuth
+  // discovery for a different account. Empty must never mean unrestricted.
+  if (raw === undefined || raw === "") return new Set();
   const items = raw.split(",").map((item) => item.trim());
   if (items.some((item) => item.length === 0)) {
     throw new GatewayConfigurationError(`${name} must not contain empty entries`);
@@ -69,6 +74,13 @@ function parseRequiredList(name: string, raw: string | undefined): ReadonlySet<s
     }
   }
   return new Set(items);
+}
+
+function parseProviderId(name: string, raw: string | undefined): string {
+  if (!raw || !/^[A-Za-z][A-Za-z0-9]{2,127}$/.test(raw)) {
+    throw new GatewayConfigurationError(`${name} must be a Descope identifier`);
+  }
+  return raw;
 }
 
 function parseAllowedOrigins(
@@ -92,16 +104,27 @@ function parseAllowedOrigins(
 export function parseGatewayConfig(env: NodeJS.ProcessEnv): GatewayConfig {
   const environment = parseEnvironment(env.NODE_ENV);
   const publicOrigin = parseOrigin("MCP_PUBLIC_ORIGIN", env.MCP_PUBLIC_ORIGIN, environment !== "production");
-  const authIssuer = parseOrigin("MCP_AUTH_ISSUER", env.MCP_AUTH_ISSUER, environment !== "production");
+  const descopeProjectId = parseProviderId("DESCOPE_PROJECT_ID", env.DESCOPE_PROJECT_ID);
+  const workServerId = parseProviderId("MCP_WORK_DESCOPE_SERVER_ID", env.MCP_WORK_DESCOPE_SERVER_ID);
+  const personalServerId = parseProviderId("MCP_PERSONAL_DESCOPE_SERVER_ID", env.MCP_PERSONAL_DESCOPE_SERVER_ID);
+  if (workServerId === personalServerId) {
+    throw new GatewayConfigurationError("Work and personal must use different Descope MCP servers");
+  }
+  // v1 supports the reviewed US Descope service only. Never discover a key URL
+  // from a token, request header, default generic integration issuer, or redirects.
+  const issuerBase = `https://api.descope.com/v1/apps/agentic/${descopeProjectId}`;
 
   return Object.freeze({
     publicOrigin,
-    authIssuer,
+    descopeProjectId,
+    workAuthIssuer: `${issuerBase}/${workServerId}`,
+    personalAuthIssuer: `${issuerBase}/${personalServerId}`,
+    jwksUrl: `https://api.descope.com/${descopeProjectId}/.well-known/jwks.json`,
     environment,
-    workAllowedSubjects: parseRequiredList("MCP_WORK_ALLOWED_SUBJECTS", env.MCP_WORK_ALLOWED_SUBJECTS),
-    personalAllowedSubjects: parseRequiredList("MCP_PERSONAL_ALLOWED_SUBJECTS", env.MCP_PERSONAL_ALLOWED_SUBJECTS),
-    workAllowedClientIds: parseRequiredList("MCP_WORK_ALLOWED_CLIENT_IDS", env.MCP_WORK_ALLOWED_CLIENT_IDS),
-    personalAllowedClientIds: parseRequiredList(
+    workAllowedSubjects: parseAllowlist("MCP_WORK_ALLOWED_SUBJECTS", env.MCP_WORK_ALLOWED_SUBJECTS),
+    personalAllowedSubjects: parseAllowlist("MCP_PERSONAL_ALLOWED_SUBJECTS", env.MCP_PERSONAL_ALLOWED_SUBJECTS),
+    workAllowedClientIds: parseAllowlist("MCP_WORK_ALLOWED_CLIENT_IDS", env.MCP_WORK_ALLOWED_CLIENT_IDS),
+    personalAllowedClientIds: parseAllowlist(
       "MCP_PERSONAL_ALLOWED_CLIENT_IDS",
       env.MCP_PERSONAL_ALLOWED_CLIENT_IDS,
     ),

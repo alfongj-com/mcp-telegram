@@ -518,7 +518,7 @@ export class TelegramAccountAdapter implements TelegramV1Port {
     const senderPeer = peerFromApiPeer(message.fromId);
     const replyToMessageId =
       message.replyTo && "replyToMsgId" in message.replyTo
-        ? safePositive(message.replyTo.replyToMsgId, Number.MAX_SAFE_INTEGER)
+        ? safePositive(message.replyTo.replyToMsgId, MAX_TELEGRAM_INT)
         : undefined;
     const text = bounded(message.message ?? "", 4_096);
     return {

@@ -58,7 +58,7 @@ export interface JobClient {
   ): Promise<void>;
 }
 
-async function readBoundedJson(response: Response, signal: AbortSignal): Promise<unknown> {
+async function readBoundedJson(response: Response, signal: AbortSignal, deadline: number): Promise<unknown> {
   const declaredLength = response.headers.get("content-length");
   if (
     response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase() !== "application/json" ||
@@ -67,38 +67,62 @@ async function readBoundedJson(response: Response, signal: AbortSignal): Promise
     void response.body?.cancel().catch(() => undefined);
     throw new WorkerError("UPSTREAM_PROTOCOL_ERROR");
   }
+  if (signal.aborted || performance.now() >= deadline) {
+    void response.body?.cancel().catch(() => undefined);
+    throw new WorkerError("UPSTREAM_TIMEOUT", { retryable: true });
+  }
   if (!response.body) return null;
   const reader = response.body.getReader();
-  const onAbort = () => {
-    void reader.cancel().catch(() => undefined);
-  };
-  if (signal.aborted) onAbort();
-  else signal.addEventListener("abort", onAbort, { once: true });
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  try {
+  let onAbort: (() => void) | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const interrupted = new Promise<never>((_resolve, reject) => {
+    onAbort = () => reject(new WorkerError("UPSTREAM_TIMEOUT", { retryable: true }));
+    timer = setTimeout(onAbort, Math.max(0, deadline - performance.now()));
+    signal.addEventListener("abort", onAbort, { once: true });
+    if (signal.aborted) onAbort();
+  });
+  // Fixed capacity bounds memory even for a million one-byte or empty chunks.
+  const bytes = new Uint8Array(MAX_RESPONSE_BYTES);
+  const read = async () => {
+    let total = 0;
+    const checkDeadline = () => {
+      if (signal.aborted || performance.now() >= deadline) {
+        throw new WorkerError("UPSTREAM_TIMEOUT", { retryable: true });
+      }
+    };
     for (;;) {
-      if (signal.aborted) throw new WorkerError("UPSTREAM_TIMEOUT", { retryable: true });
+      checkDeadline();
       const { done, value } = await reader.read();
-      if (signal.aborted) throw new WorkerError("UPSTREAM_TIMEOUT", { retryable: true });
+      // Already-resolved reads may starve the abort timer; check monotonic time.
+      checkDeadline();
       if (done) break;
-      total += value.byteLength;
-      if (total > MAX_RESPONSE_BYTES) {
-        void reader.cancel().catch(() => undefined);
+      if (!(value instanceof Uint8Array) || total + value.byteLength > MAX_RESPONSE_BYTES) {
         throw new WorkerError("UPSTREAM_PROTOCOL_ERROR");
       }
-      chunks.push(value);
+      bytes.set(value, total);
+      total += value.byteLength;
     }
-  } finally {
-    signal.removeEventListener("abort", onAbort);
-    reader.releaseLock();
-  }
-  const text = Buffer.concat(chunks.map((chunk) => Buffer.from(chunk))).toString("utf8");
-  if (!text) return null;
+    if (declaredLength !== null && Number(declaredLength) !== total) {
+      throw new WorkerError("UPSTREAM_PROTOCOL_ERROR");
+    }
+    try {
+      // Reject malformed UTF-8; silent replacement could alter a signed payload.
+      const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(0, total));
+      return text ? JSON.parse(text) as unknown : null;
+    } catch {
+      throw new WorkerError("UPSTREAM_PROTOCOL_ERROR");
+    }
+  };
   try {
-    return JSON.parse(text) as unknown;
+    return await Promise.race([read(), interrupted]);
   } catch (error) {
-    throw new WorkerError("UPSTREAM_PROTOCOL_ERROR", { cause: error });
+    // Do not await an untrusted stream's cancellation promise.
+    void reader.cancel().catch(() => undefined);
+    throw error instanceof WorkerError ? error : new WorkerError("UPSTREAM_PROTOCOL_ERROR");
+  } finally {
+    clearTimeout(timer);
+    if (onAbort) signal.removeEventListener("abort", onAbort);
+    reader.releaseLock();
   }
 }
 
@@ -152,6 +176,7 @@ export class HttpsGatewayJobClient implements JobClient {
   }
 
   private async post<T>(path: string, body: unknown, schema: z.ZodType<T>, signal: AbortSignal): Promise<T> {
+    const deadline = performance.now() + this.options.timeoutMs;
     const timed = linkedTimeout(signal, this.options.timeoutMs);
     try {
       const response = await (this.options.fetchImpl ?? fetch)(this.endpoint(path), {
@@ -179,7 +204,7 @@ export class HttpsGatewayJobClient implements JobClient {
           retryable: response.status >= 500,
         });
       }
-      const parsed = schema.safeParse(await readBoundedJson(response, timed.signal));
+      const parsed = schema.safeParse(await readBoundedJson(response, timed.signal, deadline));
       if (!parsed.success) throw new WorkerError("UPSTREAM_PROTOCOL_ERROR", { cause: parsed.error });
       return parsed.data;
     } catch (error) {

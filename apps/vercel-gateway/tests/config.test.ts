@@ -5,7 +5,9 @@ import { GatewayConfigurationError, parseGatewayConfig } from "../src/config";
 const productionEnv: NodeJS.ProcessEnv = {
   NODE_ENV: "production",
   MCP_PUBLIC_ORIGIN: "https://telegram.example.test",
-  MCP_AUTH_ISSUER: "https://auth.example.test",
+  DESCOPE_PROJECT_ID: "Pfixture",
+  MCP_WORK_DESCOPE_SERVER_ID: "RSwork",
+  MCP_PERSONAL_DESCOPE_SERVER_ID: "RSpersonal",
   MCP_WORK_ALLOWED_SUBJECTS: "user_work,user_shared",
   MCP_PERSONAL_ALLOWED_SUBJECTS: "user_personal,user_shared",
   MCP_WORK_ALLOWED_CLIENT_IDS: "client_work,client_shared",
@@ -31,7 +33,6 @@ describe("gateway configuration", () => {
       ...productionEnv,
       NODE_ENV: "development",
       MCP_PUBLIC_ORIGIN: "http://localhost:3000",
-      MCP_AUTH_ISSUER: "http://127.0.0.1:4000",
     });
     assert.equal(config.publicOrigin, "http://localhost:3000");
 
@@ -55,7 +56,7 @@ describe("gateway configuration", () => {
     }
   });
 
-  it("fails closed when account identity or client allowlists are missing or malformed", () => {
+  it("treats missing allowlists as deny-all and rejects malformed nonempty lists", () => {
     const requiredNames = [
       "MCP_WORK_ALLOWED_SUBJECTS",
       "MCP_PERSONAL_ALLOWED_SUBJECTS",
@@ -64,15 +65,27 @@ describe("gateway configuration", () => {
     ] as const;
 
     for (const name of requiredNames) {
-      assert.throws(
-        () => parseGatewayConfig({ ...productionEnv, [name]: undefined }),
-        GatewayConfigurationError,
-      );
+      assert.doesNotThrow(() => parseGatewayConfig({ ...productionEnv, [name]: undefined }));
       assert.throws(
         () => parseGatewayConfig({ ...productionEnv, [name]: "valid,,also-valid" }),
         GatewayConfigurationError,
       );
     }
+    const denied = parseGatewayConfig({ ...productionEnv, MCP_WORK_ALLOWED_SUBJECTS: undefined, MCP_PERSONAL_ALLOWED_CLIENT_IDS: "" });
+    assert.equal(denied.workAllowedSubjects.size, 0);
+    assert.equal(denied.personalAllowedClientIds.size, 0);
+  });
+
+  it("pins Descope's project JWKS and different full account-specific issuers", () => {
+    const config = parseGatewayConfig(productionEnv);
+    assert.equal(config.jwksUrl, "https://api.descope.com/Pfixture/.well-known/jwks.json");
+    assert.equal(config.workAuthIssuer, "https://api.descope.com/v1/apps/agentic/Pfixture/RSwork");
+    assert.equal(config.personalAuthIssuer, "https://api.descope.com/v1/apps/agentic/Pfixture/RSpersonal");
+    for (const id of [undefined, "", "../RSwork", "RSwork/other", "RSwork?x=1", "RSwork#x", "https://attacker.test", "RSwork\n"]) {
+      assert.throws(() => parseGatewayConfig({ ...productionEnv, MCP_WORK_DESCOPE_SERVER_ID: id }), GatewayConfigurationError);
+    }
+    assert.throws(() => parseGatewayConfig({ ...productionEnv, MCP_WORK_DESCOPE_SERVER_ID: "RSpersonal" }), GatewayConfigurationError);
+    assert.throws(() => parseGatewayConfig({ ...productionEnv, DESCOPE_PROJECT_ID: undefined }), GatewayConfigurationError);
   });
 
   it("bounds list sizes and validates browser origins", () => {

@@ -4,7 +4,7 @@
 
 The hosted v2 implementation is pre-production. It must not be connected to either primary Telegram account until all release gates below pass and a focused re-review finds no unresolved critical or high-severity issue in the deployable graph.
 
-The current deployable checkpoint is a protected, locked gateway test deployment. It contains no Telegram credentials or live data. A Vercel production-slot label is not permission to activate Telegram. Fixture-based OAuth tests are not evidence that a particular identity provider or agent has completed a real login. The current WorkOS claim assumptions are unverified, and any Descope adapter must wait for provider provisioning and a new focused review.
+The current deployable checkpoint is a protected, locked gateway test deployment. It contains no Telegram credentials or live data. A Vercel production-slot label is not permission to activate Telegram. Descope and Neon are provisioned; a reviewed Descope-specific verifier and synthetic-tested encrypted approval/outbox foundation now exist. Owner/client allowlists remain empty and no storage code is reachable from HTTP handlers. Fixture-based OAuth tests are not evidence of actual provider/agent login. See the gateway's authentication and storage review documents for the remaining gates.
 
 The worker's live entry point remains disabled pending the durable backend, independent approval authority, and live transport failure-injection tests. Review found direct payload-logging paths and uncertain reconnect controls in archived GramJS. The worker has been migrated to the exact-pinned maintained `teleproto` fork, with narrow RPC calls and a focused source review. Registry signatures verify package integrity, not absence of bugs; the replacement itself currently has no published build attestation. A zero-advisory npm audit is not a complete dependency audit.
 
@@ -35,7 +35,7 @@ Before real-account use:
 7. A dedicated low-risk Telegram account completes a live burn-in before either primary account is enrolled.
 8. The actual provider-issued token shape, browser login, refresh, client identity, and two-account grants pass a no-data compatibility test; no identity or audience check is removed to accommodate a client.
 9. The maintained MTProto dependency passes live payload-log canaries, reconnection, cancellation, and duplicate-send failure-injection checks before worker activation. The initial source review and mock-driven migration tests are not substitutes for that gate.
-10. Durable queue/outbox storage, worker API authentication, independent browser approval, quotas/rate limits, operational monitoring, revocation, and recovery are implemented and tested. These are not present in the status-only gateway.
+10. Durable queue/outbox storage, worker API authentication, independent browser approval, quotas/rate limits, operational monitoring, revocation, and recovery are implemented and tested. An encrypted transactional approval/outbox foundation exists but is not wired to the status-only gateway; the rest remains incomplete.
 
 ## Reporting
 

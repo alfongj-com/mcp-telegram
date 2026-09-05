@@ -10,12 +10,13 @@
     "test": "node --import tsx --test tests/*.test.ts",
     "typecheck": "next typegen && tsc --noEmit",
     "audit": "npm audit --audit-level=low",
-    "verify": "npm run typecheck && npm test && npm run build && npm run audit"
+    "verify": "npm run typecheck && npm test && npm run build && node ../../scripts/verify-gateway-artifact.mjs && npm run audit"
   },
   "engines": {
     "node": "22.x"
   },
   "dependencies": {
+    "@neondatabase/serverless": "1.1.0",
     "@modelcontextprotocol/server": "2.0.0",
     "jose": "6.2.10",
     "mcp-handler": "2.1.1",

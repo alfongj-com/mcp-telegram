@@ -8,6 +8,7 @@ const MAX_SCOPE_LENGTH = 2_048;
 const MAX_SCOPES = 64;
 const CLOCK_TOLERANCE_SECONDS = 5;
 const MAX_IAT_FUTURE_SECONDS = 60;
+const MAX_TOKEN_LIFETIME_SECONDS = 3_600;
 
 export interface GatewayAuthExtra extends Readonly<Record<string, unknown>> {
   readonly account: AccountId;
@@ -20,16 +21,16 @@ export interface TokenVerifierDependencies {
 
 const remoteKeyResolvers = new Map<string, JWTVerifyGetKey>();
 
-function getRemoteKeyResolver(issuer: string): JWTVerifyGetKey {
-  const existing = remoteKeyResolvers.get(issuer);
+function getRemoteKeyResolver(jwksUrl: string): JWTVerifyGetKey {
+  const existing = remoteKeyResolvers.get(jwksUrl);
   if (existing) return existing;
 
-  const resolver = createRemoteJWKSet(new URL("/oauth2/jwks", `${issuer}/`), {
+  const resolver = createRemoteJWKSet(new URL(jwksUrl), {
     timeoutDuration: 5_000,
     cooldownDuration: 30_000,
     cacheMaxAge: 10 * 60_000,
   });
-  remoteKeyResolvers.set(issuer, resolver);
+  remoteKeyResolvers.set(jwksUrl, resolver);
   return resolver;
 }
 
@@ -37,7 +38,9 @@ function parseScopes(payload: JWTPayload): string[] | undefined {
   if (payload.scope === undefined) return [];
   if (typeof payload.scope !== "string" || payload.scope.length > MAX_SCOPE_LENGTH) return undefined;
 
-  const scopes = payload.scope.split(/\s+/).filter(Boolean);
+  // RFC 6749 scope tokens are ASCII, space-delimited, without quotes/backslashes.
+  if (!/^[\x21\x23-\x5B\x5D-\x7E ]*$/.test(payload.scope)) return undefined;
+  const scopes = payload.scope.split(" ").filter(Boolean);
   if (scopes.length > MAX_SCOPES) return undefined;
   if (scopes.some((scope) => /[\u0000-\u0020\u007F]/.test(scope))) return undefined;
   return [...new Set(scopes)];
@@ -62,28 +65,35 @@ export function createTokenVerifier(
   config: GatewayConfig,
   dependencies: TokenVerifierDependencies = {},
 ) {
-  const keyResolver = dependencies.keyResolver ?? getRemoteKeyResolver(config.authIssuer);
+  const keyResolver = dependencies.keyResolver ?? getRemoteKeyResolver(config.jwksUrl);
 
   return async (_request: Request, bearerToken?: string): Promise<AuthInfo | undefined> => {
     if (!bearerToken || bearerToken.length > MAX_TOKEN_LENGTH) return undefined;
 
     try {
-      const { payload } = await jwtVerify(bearerToken, keyResolver, {
-        issuer: config.authIssuer,
+      const { payload, protectedHeader } = await jwtVerify(bearerToken, keyResolver, {
+        issuer: account.authIssuer,
         audience: account.resourceUrl,
         algorithms: ["RS256"],
         clockTolerance: CLOCK_TOLERANCE_SECONDS,
       });
 
-      // AuthKit currently emits a single resource-indicator audience. Requiring
-      // that exact shape prevents a multi-audience token from becoming an
-      // accidental bridge between the work and personal account endpoints.
-      if (payload.aud !== account.resourceUrl) return undefined;
+      // Reject other JWT profiles (ID-JAG, refresh/session tokens, etc.).
+      if (protectedHeader.typ !== "JWT" && protectedHeader.typ !== "at+jwt") return undefined;
+      // JWT permits a string or singleton array. Never accept a token containing
+      // any other audience: even same-project resources must not be bridged.
+      const audience = Array.isArray(payload.aud) && payload.aud.length === 1 ? payload.aud[0] : payload.aud;
+      if (audience !== account.resourceUrl) return undefined;
       if (!isNonemptyString(payload.sub, 256) || !account.allowedSubjects.has(payload.sub)) return undefined;
-      if (!isNonemptyString(payload.client_id, 512) || !account.allowedClientIds.has(payload.client_id)) {
+      // Descope's signed authorized-party claim is azp, not WorkOS client_id.
+      // Never fall back to client input or an unrelated profile's claim.
+      if (!isNonemptyString(payload.azp, 512) || !account.allowedClientIds.has(payload.azp)) {
         return undefined;
       }
-      if (typeof payload.exp !== "number" || typeof payload.iat !== "number") return undefined;
+      if (payload.client_id !== undefined && payload.client_id !== payload.azp) return undefined;
+      if (typeof payload.exp !== "number" || typeof payload.iat !== "number" ||
+          !Number.isSafeInteger(payload.exp) || !Number.isSafeInteger(payload.iat)) return undefined;
+      if (payload.iat < 0 || payload.exp <= payload.iat || payload.exp - payload.iat > MAX_TOKEN_LIFETIME_SECONDS) return undefined;
       if (payload.iat > Math.floor(Date.now() / 1_000) + MAX_IAT_FUTURE_SECONDS) return undefined;
 
       const scopes = parseScopes(payload);
@@ -96,7 +106,7 @@ export function createTokenVerifier(
       return {
         token: bearerToken,
         scopes,
-        clientId: payload.client_id,
+        clientId: payload.azp,
         expiresAt: payload.exp,
         resource: new URL(account.resourceUrl),
         extra,

@@ -322,6 +322,11 @@ export const GetSendStatusResultSchema = z.discriminatedUnion("status", [
   z.strictObject({ ...sendStatusBase, status: z.literal("cancelled") }),
   z.strictObject({
     ...sendStatusBase,
+    status: z.literal("unknown"),
+    message: z.literal("The send outcome is unknown. Check Telegram before proposing another message."),
+  }),
+  z.strictObject({
+    ...sendStatusBase,
     status: z.literal("failed"),
     error: PublicErrorSchema,
   }),

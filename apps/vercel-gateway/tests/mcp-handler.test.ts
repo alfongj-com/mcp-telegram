@@ -64,13 +64,13 @@ describe("authenticated MCP compatibility endpoint", () => {
     assert.equal(response.headers.get("cache-control"), "private, no-store");
   });
 
-  it("returns insufficient_scope for a valid token without openid", async () => {
+  it("returns insufficient_scope for a valid token without mcp:read", async () => {
     const token = await sign({ scope: null });
     const response = await createHandler()(initializeRequest(token));
     assert.equal(response.status, 403);
     const challenge = response.headers.get("www-authenticate") ?? "";
     assert.match(challenge, /insufficient_scope/);
-    assert.match(challenge, /openid/);
+    assert.match(challenge, /mcp:read/);
   });
 
   it("rejects a work token at the personal endpoint", async () => {

@@ -7,3 +7,7 @@ coverage
 tests
 *.tsbuildinfo
 README.md
+.agents
+skills-lock.json
+scripts
+migrations

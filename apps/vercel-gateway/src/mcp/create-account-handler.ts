@@ -32,6 +32,7 @@ export function createAccountMcpHandler(
       instructions:
         "This is an authenticated compatibility endpoint. It currently exposes only a harmless gateway-status tool and has no Telegram connection.",
       verboseLogs: false,
+      maxSubscriptions: 0,
     },
   );
 

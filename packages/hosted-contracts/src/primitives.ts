@@ -32,7 +32,7 @@ export const PositiveMessageIdSchema = z
   .number()
   .int()
   .positive()
-  .max(Number.MAX_SAFE_INTEGER);
+  .max(2_147_483_647);
 export type PositiveMessageId = z.infer<typeof PositiveMessageIdSchema>;
 
 export const OpaqueCursorSchema = z
@@ -55,7 +55,8 @@ export const OutboundMessageTextSchema = z
   .min(1)
   .max(HOSTED_V1_LIMITS.messageCharacters)
   .refine((value) => /\S/u.test(value), "Message must contain a non-whitespace character")
-  .refine((value) => !value.includes("\u0000"), "Message must not contain NUL");
+  .refine((value) => !value.includes("\u0000"), "Message must not contain NUL")
+  .refine((value) => !/[\uD800-\uDFFF]/u.test(value), "Message must contain well-formed Unicode");
 export type OutboundMessageText = z.infer<typeof OutboundMessageTextSchema>;
 
 export const Sha256DigestSchema = z.string().regex(/^[a-f0-9]{64}$/);
