@@ -55,7 +55,7 @@ npm run verify
 
 The first Vercel milestone intentionally exposes only an authenticated, read-only gateway status tool. It exists to verify OAuth discovery, audience isolation, protocol negotiation, and Grok/ChatGPT compatibility before any Telegram account or message data is connected.
 
-At this checkpoint, deployment is a **protected, locked test deployment**: Descope authentication and Neon storage are provisioned, but real provider/agent login is not yet verified, Telegram is disconnected, and live worker startup is disabled. The encrypted approval/outbox transaction foundation is synthetic-tested but not wired to HTTP. Read jobs, the worker API, human approval UI, and live failure-injection tests remain. This is a security foundation, not a working Telegram connector yet.
+At this checkpoint, deployment is **status-only and denies all MCP access**: Descope authentication and Neon storage are provisioned, but real provider/agent login is not yet verified, Telegram is disconnected, and live worker startup is disabled. The production address is internet-reachable; Vercel Standard Protection covers preview/deployment URLs, not that address. The encrypted approval/outbox foundation is synthetic-tested but not wired to HTTP. Read jobs, the worker API, human approval UI, and live failure-injection tests remain. This is a security foundation, not a working Telegram connector yet.
 
 See [SECURITY.md](./SECURITY.md) for the trust boundaries and release gates.
 

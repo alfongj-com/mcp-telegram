@@ -115,8 +115,11 @@ describe("account-bound JWT verification", () => {
   it("denies every token when either identity or client allowlists are empty", async () => {
     for (const override of [{ workAllowedSubjects: new Set<string>() }, { workAllowedClientIds: new Set<string>() }]) {
       const lockedConfig = makeTestConfig(override);
-      const verifier = createTokenVerifier(getAccountConfig(lockedConfig, "work"), lockedConfig, { keyResolver });
+      let keyRequested = false;
+      const neverFetchKeys: JWTVerifyGetKey = async () => { keyRequested = true; throw new Error("must not fetch"); };
+      const verifier = createTokenVerifier(getAccountConfig(lockedConfig, "work"), lockedConfig, { keyResolver: neverFetchKeys });
       assert.equal(await verifier(new Request(work.resourceUrl), await sign()), undefined);
+      assert.equal(keyRequested, false);
     }
   });
 });

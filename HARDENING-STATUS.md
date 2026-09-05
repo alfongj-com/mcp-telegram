@@ -4,7 +4,7 @@ Reviewed on 2026-09-05. This is a breaking security-foundation branch derived fr
 
 ## What can run now
 
-The Vercel application contains a single status tool behind mandatory account-bound authentication. It has no Telegram credential, connection, message queue, or send path. Only a protected, locked test deployment is approved while real OAuth-provider compatibility is unresolved. Vercel automatically labels a project's first deployment as production; that platform label does not make this application ready for real accounts.
+The Vercel application contains a single status tool behind mandatory account-bound authentication. It has no Telegram credential, connection, message queue, or send path. The canonical production address is internet-reachable but denies every MCP caller because owner/client allowlists are empty. Vercel Standard Protection covers preview/deployment URLs, not that production address; earlier wording implying otherwise was incorrect. Real OAuth-provider compatibility is unresolved, and no deployment label makes the connector ready for real accounts.
 
 The worker and nine-tool contract are implemented and tested separately. The worker CLI is unconditionally blocked before configuration, Keychain reads, or networking. There is no environment-variable bypass. Removing that gate requires a reviewed code change after the remaining release gates pass.
 
@@ -33,6 +33,7 @@ Removed source and deployment artifacts remain recoverable in Git history. No un
 - Descope MCP Auth and Neon are now provisioned on their Free plans. Distinct work/personal MCP Servers have narrow scopes and automatic client registration disabled. The WorkOS-oriented verifier and ambiguous metadata proxy were replaced by an account-specific Descope adapter. Live discovery is verified; actual provider-issued login/refresh and Grok compatibility are not. User/client allowlists remain deny-all.
 - Outbound text now rejects unpaired Unicode surrogates so serialization cannot silently alter approved text. Message IDs are restricted to Telegram's signed 32-bit range. Send status now has an explicit `unknown` outcome instead of suggesting an uncertain send failed and is safe to retry.
 - The new atomic approval store passed real PostgreSQL concurrency and replay checks using synthetic records. Review also caught and fixed a retention foreign-key edge case: proposal tombstones must outlive their associated outbox records. Storage remains unreachable from HTTP and no application schema is installed.
+- Deployment verification corrected a platform-protection assumption. Standard Vercel protection does not cover the canonical production address. The application remains deny-all and now short-circuits locked accounts before even fetching signing keys. No paid protection add-on or access grant was enabled.
 
 ## Verification
 

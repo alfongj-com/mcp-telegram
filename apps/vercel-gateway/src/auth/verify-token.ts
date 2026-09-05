@@ -68,6 +68,9 @@ export function createTokenVerifier(
   const keyResolver = dependencies.keyResolver ?? getRemoteKeyResolver(config.jwksUrl);
 
   return async (_request: Request, bearerToken?: string): Promise<AuthInfo | undefined> => {
+    // A locked account cannot accept anyone. Reject before signature/key lookup
+    // so arbitrary internet JWTs cannot trigger provider requests during setup.
+    if (account.allowedSubjects.size === 0 || account.allowedClientIds.size === 0) return undefined;
     if (!bearerToken || bearerToken.length > MAX_TOKEN_LENGTH) return undefined;
 
     try {

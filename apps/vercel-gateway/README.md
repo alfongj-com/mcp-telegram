@@ -5,7 +5,7 @@ This isolated Next.js application serves two account-bound MCP resources:
 - `https://YOUR_DOMAIN/mcp/work`
 - `https://YOUR_DOMAIN/mcp/personal`
 
-**Current checkpoint:** only `telegram_gateway_status` is registered. It cannot access Telegram. The deployment remains protected, owner/client allowlists are empty, and the worker is unconditionally disabled. Descope and Neon have been provisioned, but a real provider-issued login and Grok compatibility have not passed yet.
+**Current checkpoint:** only `telegram_gateway_status` is registered. It cannot access Telegram. Owner/client allowlists are empty and the worker is unconditionally disabled. Vercel Standard Protection protects preview/deployment URLs, not the canonical production address: that address is internet-reachable but denies all MCP callers at the application boundary. Descope and Neon have been provisioned, but a real provider-issued login and Grok compatibility have not passed yet.
 
 ## Authentication
 
@@ -48,7 +48,7 @@ Use `.env.example` as a template. Required configuration:
 | `MCP_WORK_ALLOWED_CLIENT_IDS`, `MCP_PERSONAL_ALLOWED_CLIENT_IDS` | Exact signed `azp` allowlists |
 | `MCP_ALLOWED_ORIGINS` | Optional exact browser origins |
 
-Missing or empty allowlists deny everyone; they never mean unrestricted access. Missing/malformed provider or origin configuration returns `503`. Non-HTTPS public origins are allowed only on loopback in development/test mode.
+Missing or empty allowlists deny everyone before any signing-key fetch; they never mean unrestricted access. Missing/malformed provider or origin configuration returns `503`. Non-HTTPS public origins are allowed only on loopback in development/test mode.
 
 Marketplace-injected `DATABASE_URL` is used only by explicit storage checks at this checkpoint. No HTTP handler imports the storage layer. Never place a Telegram API hash, session, phone number, login code, QR token, or 2FA password in Vercel.
 
@@ -71,7 +71,7 @@ An explicit, synthetic live storage check requires a dedicated provisioned datab
 node --env-file=.env.production.local --import tsx scripts/check-storage.ts
 ```
 
-Vercel project settings: Root Directory `apps/vercel-gateway`, Next.js, Node 22.x. CLI deployments run from this directory. Keep Deployment Protection enabled until actual provider/client login is verified. Resource URLs always use the stable production domain, never changing preview URLs.
+Vercel project settings: Root Directory `apps/vercel-gateway`, Next.js, Node 22.x. CLI deployments run from this directory. Keep Standard Deployment Protection enabled for preview/deployment URLs, but do not mistake it for production-domain authentication. The application must independently deny access until actual provider/client login is verified. Resource URLs always use the stable production domain, never changing preview URLs.
 
 ## Request protections
 
