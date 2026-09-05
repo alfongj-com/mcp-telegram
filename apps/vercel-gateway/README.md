@@ -1,78 +1,101 @@
 # Vercel Telegram MCP gateway
 
-This isolated Next.js application serves two account-bound MCP resources:
+Two fixed resources: `https://YOUR_DOMAIN/mcp/work` and `/mcp/personal`.
 
-- `https://YOUR_DOMAIN/mcp/work`
-- `https://YOUR_DOMAIN/mcp/personal`
-
-**Current checkpoint:** only `telegram_gateway_status` is registered. It cannot access Telegram. Owner/client allowlists are empty and the worker is unconditionally disabled. Vercel Standard Protection protects preview/deployment URLs, not the canonical production address: that address is internet-reachable but denies all MCP callers at the application boundary. Descope and Neon have been provisioned, but a real provider-issued login and Grok compatibility have not passed yet.
+**Current source checkpoint:** self-hosted Better Auth replaces Descope. Only
+`telegram_gateway_status` is registered; it cannot access Telegram. Empty
+owner/client allowlists deny all access and the worker remains blocked. New owner
+enrollment, login/consent pages and production DB roles/keys are not provisioned.
+The earlier locked Vercel deployment is a separate checkpoint, not evidence this
+source has been deployed or that an agent can sign in.
 
 ## Authentication
 
-Each account has a separate Descope MCP Server, issuer, protected-resource URL, and owner/client allowlist. The US Descope project supplies signing keys at a fixed, derived URL. The generic `DESCOPE_ISSUER` injected by Marketplace is deliberately ignored.
+Work/personal have separate issuer paths `/api/auth/work` and
+`/api/auth/personal`, keys, cookie namespaces and PostgreSQL schemas/roles.
+No hosted auth subscription or Descope project is required by this source.
 
-The verifier requires:
+Bearer verification enforces RS256, `at+jwt`, exact issuer/account audience,
+allowlisted owner and signed client identity, required scopes and a five-minute
+maximum lifetime. Durable checks reject revoked sessions, disabled clients or
+resources, removed resource links and withdrawn consent. Errors deny access.
 
-- RS256 signature and the exact account-specific issuer;
-- exactly one audience equal to the complete account endpoint (string or singleton array);
-- integer `iat`/`exp`, expiry, plausible issue time, and a maximum one-hour lifetime;
-- signed `sub` and `azp` matching explicit account allowlists;
-- `mcp:read` scope (`openid` alone grants nothing).
+`mcp:read` is required; `mcp:propose` is optional and never means permission to
+send or approve. No proposal tool is active. Owner APIs reject agent bearer tokens.
+Passkey verification, origin/CSRF checks and PKCE are enforced server-side.
+Signup, password recovery, account linking, DCR/CIMD and machine grants are disabled.
 
-`mcp:propose` is advertised as an optional, separate permission. It is not permission to send or approve. No proposal tool is active yet. Conflicting `azp`/`client_id`, multiple audiences, other JWT profiles, and malformed scopes are rejected. Self-reported MCP `clientInfo` is never authorization evidence.
-
-See [AUTH-PROVIDER-REVIEW.md](./AUTH-PROVIDER-REVIEW.md) for source evidence and live-test gaps. Do not relax a failed claim check just to make a client connect.
+**Refresh tokens are currently disabled.** Agents must reauthorize after five
+minutes; their actual behavior has not been tested. Read
+[AUTH-PROVIDER-REVIEW.md](./AUTH-PROVIDER-REVIEW.md) for the upstream caveat,
+verification evidence and remaining enrollment/deployment work.
 
 ## Routes
 
 | Route | Purpose |
 | --- | --- |
-| `/mcp/work`, `/mcp/personal` | Account-specific Streamable HTTP endpoints |
-| `/.well-known/oauth-protected-resource/mcp/work` | Work RFC 9728 metadata |
-| `/.well-known/oauth-protected-resource/mcp/personal` | Personal RFC 9728 metadata |
-| `/healthz` | Configuration readiness, not Telegram connectivity |
+| `/mcp/work`, `/mcp/personal` | Account-bound Streamable HTTP |
+| `/.well-known/oauth-protected-resource/mcp/{account}` | RFC 9728 discovery |
+| `/.well-known/oauth-authorization-server/api/auth/{account}` | Path-aware issuer metadata |
+| `/api/auth/{account}/jwks` | Separate signing keys |
+| `/api/auth/{account}/…` | Reviewed OAuth/owner endpoint allowlist |
+| `/healthz` | Basic configuration only, not DB/login/Telegram readiness |
 
-Clients discover the corresponding Descope issuer directly. The old, ambiguous single-issuer AuthKit proxy has been removed. No metadata URL is derived from caller-controlled forwarding headers.
+Issuer metadata/key routes return a generic unavailable response until their
+backend is provisioned. Login/consent URLs are reserved, not implemented UI.
+URLs never derive from caller-controlled Host/forwarding headers.
 
 ## Configuration
 
-Use `.env.example` as a template. Required configuration:
+Use [.env.example](./.env.example). Each account needs its own
+`MCP_WORK_AUTH_SECRET` / `MCP_PERSONAL_AUTH_SECRET` and
+`MCP_WORK_AUTH_DATABASE_URL` / `MCP_PERSONAL_AUTH_DATABASE_URL`.
+Use distinct cryptographically random 32-byte base64url secrets, verified TLS
+(`sslmode=verify-full`), reviewed offline migrations, and DML-only runtime roles
+named `telegram_auth_work` and `telegram_auth_personal`.
 
-| Variable | Meaning |
-| --- | --- |
-| `MCP_PUBLIC_ORIGIN` | Stable HTTPS origin, without a path/query/credentials |
-| `DESCOPE_PROJECT_ID` | US-region Descope project identifier |
-| `MCP_WORK_DESCOPE_SERVER_ID` | Work MCP Server identifier |
-| `MCP_PERSONAL_DESCOPE_SERVER_ID` | Different personal MCP Server identifier |
-| `MCP_WORK_ALLOWED_SUBJECTS`, `MCP_PERSONAL_ALLOWED_SUBJECTS` | Exact signed subject allowlists |
-| `MCP_WORK_ALLOWED_CLIENT_IDS`, `MCP_PERSONAL_ALLOWED_CLIENT_IDS` | Exact signed `azp` allowlists |
-| `MCP_ALLOWED_ORIGINS` | Optional exact browser origins |
+`MCP_PUBLIC_ORIGIN` is the fixed HTTPS origin. Owner allowlists contain stable
+enrolled user IDs, not emails. Client allowlists contain pre-registered OAuth
+client IDs, not self-reported MCP client names. Missing lists deny everyone before
+key lookup. No admin `DATABASE_URL` fallback exists. Do not populate allowlists to
+work around incomplete setup.
 
-Missing or empty allowlists deny everyone before any signing-key fetch; they never mean unrestricted access. Missing/malformed provider or origin configuration returns `503`. Non-HTTPS public origins are allowed only on loopback in development/test mode.
+No Telegram API hash, session, phone, QR, login code or 2FA secret belongs in Vercel.
 
-Marketplace-injected `DATABASE_URL` is used only by explicit storage checks at this checkpoint. No HTTP handler imports the storage layer. Never place a Telegram API hash, session, phone number, login code, QR token, or 2FA password in Vercel.
+## Verification
 
-## Storage foundation
-
-[STORAGE-REVIEW.md](./STORAGE-REVIEW.md) documents the encrypted payload format, atomic single-use approval/outbox migration, and synthetic PostgreSQL tests. This is not an active approval or queue service: browser authentication, transaction-to-worker wiring, runtime least-privilege DB roles, lease management, and scheduled retention remain release gates.
-
-## Verification and deployment
-
-Use Node.js 22 and exact dependencies without lifecycle scripts:
+Node 22; exact locks and no lifecycle scripts:
 
 ```sh
 npm ci --ignore-scripts
 npm run verify
 ```
 
-An explicit, synthetic live storage check requires a dedicated provisioned database. It creates a random test schema and removes that schema on exit; it never enables an application account:
+The explicit `npm run test:auth:postgres` check uses
+`AUTH_TEST_DATABASE_URL` for a dedicated synthetic-test database, or
+`AUTH_TEST_LOCAL_POSTGRES=1` for the planned job-local CI service. Publishing the
+additional CI workflow job is pending; its manual PG check passed. It never falls back to
+production environment values. It creates/removes random schemas only, testing
+real issuance, cross-pool code replay and account/session isolation. Default unit
+tests use ephemeral SQLite and real provider-issued JWTs/signed WebAuthn assertions.
 
-```sh
-node --env-file=.env.production.local --import tsx scripts/check-storage.ts
-```
+## Inactive Telegram storage foundation
 
-Vercel project settings: Root Directory `apps/vercel-gateway`, Next.js, Node 22.x. CLI deployments run from this directory. Keep Standard Deployment Protection enabled for preview/deployment URLs, but do not mistake it for production-domain authentication. The application must independently deny access until actual provider/client login is verified. Resource URLs always use the stable production domain, never changing preview URLs.
+[STORAGE-REVIEW.md](./STORAGE-REVIEW.md) covers encrypted approval/outbox data and
+the separately invoked `scripts/check-storage.ts` synthetic check. That store is
+not wired to HTTP. Human send approval, read jobs, worker API/leases, runtime grants
+and retention remain release gates.
 
-## Request protections
+## Deployment and request limits
 
-Authentication precedes tool execution. Bearer headers are strictly bounded, browser origins are exact allowlists, and CORS never permits cookies. POST requests require uncompressed JSON and a fixed 256 KiB body limit with a five-second absolute deadline. MCP responses are `no-store`. Unneeded subscription streams are disabled. Errors do not serialize tokens, JWT claims, message content, or upstream exceptions. Local secrets, migrations, test scripts, and Marketplace-generated editor assistance are excluded from deployment upload.
+Vercel Root Directory: `apps/vercel-gateway`, Next.js, Node 22.x. Use the stable
+production domain for resource/issuer/passkey RP URLs. Standard protection covers
+preview/deployment URLs, not the public production address; application auth must
+enforce denial independently. Do not remove Descope's provisioned integration
+until a reviewed cutover verifies the replacement.
+
+MCP POSTs require uncompressed JSON, at most 256 KiB and five-second bounded reads.
+Auth JSON/form bodies are capped at 32 KiB. Exact-origin CORS never grants MCP
+cookie credentials. Responses are no-store; errors and logs omit credentials and
+upstream details. Secrets, tests, migrations and offline scripts are excluded from
+deployment upload.

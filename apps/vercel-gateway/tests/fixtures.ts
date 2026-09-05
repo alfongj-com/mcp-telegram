@@ -2,18 +2,18 @@ import { generateKeyPair, SignJWT, type JWTVerifyGetKey } from "jose";
 import type { GatewayConfig } from "../src/config";
 
 export const TEST_PUBLIC_ORIGIN = "https://telegram-gateway.example.test";
-export const TEST_AUTH_ISSUER = "https://api.descope.com/v1/apps/agentic/Pfixture/RSwork";
-export const TEST_PERSONAL_ISSUER = "https://api.descope.com/v1/apps/agentic/Pfixture/RSpersonal";
+export const TEST_AUTH_ISSUER = `${TEST_PUBLIC_ORIGIN}/api/auth/work`;
+export const TEST_PERSONAL_ISSUER = `${TEST_PUBLIC_ORIGIN}/api/auth/personal`;
 export const TEST_SUBJECT = "user_test";
 export const TEST_CLIENT_ID = "https://agent.example.test/oauth/client-metadata.json";
 
 export function makeTestConfig(overrides: Partial<GatewayConfig> = {}): GatewayConfig {
   return {
     publicOrigin: TEST_PUBLIC_ORIGIN,
-    descopeProjectId: "Pfixture",
     workAuthIssuer: TEST_AUTH_ISSUER,
     personalAuthIssuer: TEST_PERSONAL_ISSUER,
-    jwksUrl: "https://api.descope.com/Pfixture/.well-known/jwks.json",
+    workJwksUrl: `${TEST_AUTH_ISSUER}/jwks`,
+    personalJwksUrl: `${TEST_PERSONAL_ISSUER}/jwks`,
     environment: "test",
     workAllowedSubjects: new Set([TEST_SUBJECT]),
     personalAllowedSubjects: new Set([TEST_SUBJECT]),
@@ -46,12 +46,15 @@ export async function createTestTokenSigner() {
       const now = Math.floor(Date.now() / 1_000);
       const payload: Record<string, unknown> = {
         azp: claims.clientId ?? TEST_CLIENT_ID,
+        client_id: claims.clientId ?? TEST_CLIENT_ID,
+        sid: "fixture-owner-session",
+        jti: "fixture-access-token-id",
       };
       if (claims.scope !== null) payload.scope = claims.scope ?? "mcp:read";
       Object.assign(payload, claims.extraClaims);
 
       let token = new SignJWT(payload)
-        .setProtectedHeader({ alg: "RS256", kid: "test-key", typ: claims.type ?? "JWT" })
+        .setProtectedHeader({ alg: "RS256", kid: "test-key", typ: claims.type ?? "at+jwt" })
         .setIssuer(claims.issuer ?? TEST_AUTH_ISSUER)
         .setAudience(claims.audience ?? `${TEST_PUBLIC_ORIGIN}/mcp/work`)
         .setSubject(claims.subject ?? TEST_SUBJECT);

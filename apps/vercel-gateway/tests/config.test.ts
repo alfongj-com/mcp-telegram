@@ -5,9 +5,6 @@ import { GatewayConfigurationError, parseGatewayConfig } from "../src/config";
 const productionEnv: NodeJS.ProcessEnv = {
   NODE_ENV: "production",
   MCP_PUBLIC_ORIGIN: "https://telegram.example.test",
-  DESCOPE_PROJECT_ID: "Pfixture",
-  MCP_WORK_DESCOPE_SERVER_ID: "RSwork",
-  MCP_PERSONAL_DESCOPE_SERVER_ID: "RSpersonal",
   MCP_WORK_ALLOWED_SUBJECTS: "user_work,user_shared",
   MCP_PERSONAL_ALLOWED_SUBJECTS: "user_personal,user_shared",
   MCP_WORK_ALLOWED_CLIENT_IDS: "client_work,client_shared",
@@ -76,16 +73,13 @@ describe("gateway configuration", () => {
     assert.equal(denied.personalAllowedClientIds.size, 0);
   });
 
-  it("pins Descope's project JWKS and different full account-specific issuers", () => {
+  it("pins self-hosted account-specific issuers and keys without external provider settings", () => {
     const config = parseGatewayConfig(productionEnv);
-    assert.equal(config.jwksUrl, "https://api.descope.com/Pfixture/.well-known/jwks.json");
-    assert.equal(config.workAuthIssuer, "https://api.descope.com/v1/apps/agentic/Pfixture/RSwork");
-    assert.equal(config.personalAuthIssuer, "https://api.descope.com/v1/apps/agentic/Pfixture/RSpersonal");
-    for (const id of [undefined, "", "../RSwork", "RSwork/other", "RSwork?x=1", "RSwork#x", "https://attacker.test", "RSwork\n"]) {
-      assert.throws(() => parseGatewayConfig({ ...productionEnv, MCP_WORK_DESCOPE_SERVER_ID: id }), GatewayConfigurationError);
-    }
-    assert.throws(() => parseGatewayConfig({ ...productionEnv, MCP_WORK_DESCOPE_SERVER_ID: "RSpersonal" }), GatewayConfigurationError);
-    assert.throws(() => parseGatewayConfig({ ...productionEnv, DESCOPE_PROJECT_ID: undefined }), GatewayConfigurationError);
+    assert.equal(config.workAuthIssuer, "https://telegram.example.test/api/auth/work");
+    assert.equal(config.personalAuthIssuer, "https://telegram.example.test/api/auth/personal");
+    assert.equal(config.workJwksUrl, `${config.workAuthIssuer}/jwks`);
+    assert.equal(config.personalJwksUrl, `${config.personalAuthIssuer}/jwks`);
+    assert.deepEqual(parseGatewayConfig({ ...productionEnv, DESCOPE_PROJECT_ID: "obsolete", MCP_AUTH_ISSUER: "https://attacker.test" }), config);
   });
 
   it("bounds list sizes and validates browser origins", () => {

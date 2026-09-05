@@ -12,6 +12,7 @@ export interface AccountConfig {
   readonly resourceUrl: string;
   readonly metadataPath: string;
   readonly authIssuer: string;
+  readonly jwksUrl: string;
   readonly allowedSubjects: ReadonlySet<string>;
   readonly allowedClientIds: ReadonlySet<string>;
 }
@@ -29,6 +30,7 @@ export function getAccountConfig(config: GatewayConfig, account: AccountId): Acc
       resourceUrl: `${config.publicOrigin}/mcp/work`,
       metadataPath,
       authIssuer: config.workAuthIssuer,
+      jwksUrl: config.workJwksUrl,
       allowedSubjects: config.workAllowedSubjects,
       allowedClientIds: config.workAllowedClientIds,
     });
@@ -39,6 +41,7 @@ export function getAccountConfig(config: GatewayConfig, account: AccountId): Acc
     resourceUrl: `${config.publicOrigin}/mcp/personal`,
     metadataPath,
     authIssuer: config.personalAuthIssuer,
+    jwksUrl: config.personalJwksUrl,
     allowedSubjects: config.personalAllowedSubjects,
     allowedClientIds: config.personalAllowedClientIds,
   });

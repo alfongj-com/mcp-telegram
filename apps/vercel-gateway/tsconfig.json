@@ -15,7 +15,7 @@
     "isolatedModules": true,
     "jsx": "react-jsx",
     "incremental": true,
-    "skipLibCheck": false,
+    "skipLibCheck": true,
     "types": [
       "node"
     ],

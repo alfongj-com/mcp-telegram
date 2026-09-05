@@ -8,7 +8,7 @@ const MAX_SCOPE_LENGTH = 2_048;
 const MAX_SCOPES = 64;
 const CLOCK_TOLERANCE_SECONDS = 5;
 const MAX_IAT_FUTURE_SECONDS = 60;
-const MAX_TOKEN_LIFETIME_SECONDS = 3_600;
+const MAX_TOKEN_LIFETIME_SECONDS = 300;
 
 export interface GatewayAuthExtra extends Readonly<Record<string, unknown>> {
   readonly account: AccountId;
@@ -17,6 +17,8 @@ export interface GatewayAuthExtra extends Readonly<Record<string, unknown>> {
 
 export interface TokenVerifierDependencies {
   readonly keyResolver?: JWTVerifyGetKey;
+  /** Must consult durable session/client state; JWT validity alone is insufficient. */
+  readonly isActive?: (claims: JWTPayload) => Promise<boolean>;
 }
 
 const remoteKeyResolvers = new Map<string, JWTVerifyGetKey>();
@@ -65,7 +67,7 @@ export function createTokenVerifier(
   config: GatewayConfig,
   dependencies: TokenVerifierDependencies = {},
 ) {
-  const keyResolver = dependencies.keyResolver ?? getRemoteKeyResolver(config.jwksUrl);
+  const keyResolver = dependencies.keyResolver ?? getRemoteKeyResolver(account.jwksUrl);
 
   return async (_request: Request, bearerToken?: string): Promise<AuthInfo | undefined> => {
     // A locked account cannot accept anyone. Reject before signature/key lookup
@@ -82,18 +84,19 @@ export function createTokenVerifier(
       });
 
       // Reject other JWT profiles (ID-JAG, refresh/session tokens, etc.).
-      if (protectedHeader.typ !== "JWT" && protectedHeader.typ !== "at+jwt") return undefined;
+      if (protectedHeader.typ !== "at+jwt" || payload.cnf !== undefined) return undefined;
       // JWT permits a string or singleton array. Never accept a token containing
       // any other audience: even same-project resources must not be bridged.
       const audience = Array.isArray(payload.aud) && payload.aud.length === 1 ? payload.aud[0] : payload.aud;
       if (audience !== account.resourceUrl) return undefined;
       if (!isNonemptyString(payload.sub, 256) || !account.allowedSubjects.has(payload.sub)) return undefined;
-      // Descope's signed authorized-party claim is azp, not WorkOS client_id.
-      // Never fall back to client input or an unrelated profile's claim.
-      if (!isNonemptyString(payload.azp, 512) || !account.allowedClientIds.has(payload.azp)) {
+      // Better Auth 1.7 issues RFC 9068 client_id and the matching azp.
+      // Never accept an ID token, browser-session JWT, or unsigned client hint.
+      if (!isNonemptyString(payload.client_id, 512) || !account.allowedClientIds.has(payload.client_id)) {
         return undefined;
       }
-      if (payload.client_id !== undefined && payload.client_id !== payload.azp) return undefined;
+      if (payload.azp !== payload.client_id) return undefined;
+      if (!isNonemptyString(payload.sid, 256) || !isNonemptyString(payload.jti, 256)) return undefined;
       if (typeof payload.exp !== "number" || typeof payload.iat !== "number" ||
           !Number.isSafeInteger(payload.exp) || !Number.isSafeInteger(payload.iat)) return undefined;
       if (payload.iat < 0 || payload.exp <= payload.iat || payload.exp - payload.iat > MAX_TOKEN_LIFETIME_SECONDS) return undefined;
@@ -101,6 +104,7 @@ export function createTokenVerifier(
 
       const scopes = parseScopes(payload);
       if (!scopes) return undefined;
+      if (!dependencies.isActive || !await dependencies.isActive(payload)) return undefined;
 
       const extra: GatewayAuthExtra = Object.freeze({
         account: account.id,
@@ -109,7 +113,7 @@ export function createTokenVerifier(
       return {
         token: bearerToken,
         scopes,
-        clientId: payload.azp,
+        clientId: payload.client_id,
         expiresAt: payload.exp,
         resource: new URL(account.resourceUrl),
         extra,

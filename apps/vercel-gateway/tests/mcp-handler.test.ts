@@ -23,7 +23,7 @@ describe("authenticated MCP compatibility endpoint", () => {
   });
 
   function createHandler(account: "work" | "personal" = "work") {
-    return createAccountMcpHandler(account, config, { keyResolver });
+    return createAccountMcpHandler(account, config, { keyResolver, isActive: async () => true });
   }
 
   function initializeRequest(token?: string, scopeHeaders: HeadersInit = {}): Request {

@@ -2,8 +2,12 @@ import assert from "node:assert/strict";
 import { before, describe, it } from "node:test";
 import type { JWTVerifyGetKey } from "jose";
 import { getAccountConfig } from "../src/accounts";
-import { createTokenVerifier } from "../src/auth/verify-token";
+import { createTokenVerifier as createStrictTokenVerifier } from "../src/auth/verify-token";
 import { createTestTokenSigner, makeTestConfig, TEST_AUTH_ISSUER, TEST_PERSONAL_ISSUER, TEST_CLIENT_ID, TEST_PUBLIC_ORIGIN, TEST_SUBJECT } from "./fixtures";
+
+// These are JWT unit tests. The provider integration suite tests durable state.
+const createTokenVerifier: typeof createStrictTokenVerifier = (account, config, deps) =>
+  createStrictTokenVerifier(account, config, { isActive: async () => true, ...deps });
 
 describe("account-bound JWT verification", () => {
   const config = makeTestConfig();
@@ -58,7 +62,7 @@ describe("account-bound JWT verification", () => {
       await sign({ expiresAt: now - 30 }),
       await sign({ issuedAt: now + 120, expiresAt: now + 300 }),
       await sign({ issuedAt: now, expiresAt: now }),
-      await sign({ issuedAt: now, expiresAt: now + 3_601 }),
+      await sign({ issuedAt: now, expiresAt: now + 301 }),
       await sign({ issuedAt: now + 0.5 }),
     ]) {
       assert.equal(await verifier(new Request(work.resourceUrl), token), undefined);
@@ -91,18 +95,31 @@ describe("account-bound JWT verification", () => {
     }
   });
 
-  it("requires Descope's signed azp and rejects conflicting client claims and JWT profiles", async () => {
+  it("requires the Better Auth access-token profile and both signed client claims", async () => {
     const verifier = createTokenVerifier(work, config, { keyResolver });
     for (const claims of [
       { extraClaims: { azp: null, client_id: TEST_CLIENT_ID } },
       { extraClaims: { azp: undefined, client_id: TEST_CLIENT_ID } },
       { extraClaims: { azp: [TEST_CLIENT_ID] } },
       { extraClaims: { client_id: "other-client" } },
+      { extraClaims: { client_id: undefined } },
+      { extraClaims: { sid: undefined } },
+      { extraClaims: { jti: undefined } },
+      { extraClaims: { cnf: { jkt: "proof-required" } } },
+      { type: "JWT" },
       { type: "oauth-id-jag+jwt" },
     ]) {
       assert.equal(await verifier(new Request(work.resourceUrl), await sign(claims)), undefined);
     }
     assert(await verifier(new Request(work.resourceUrl), await sign({ type: "at+jwt" })));
+  });
+
+  it("denies an otherwise valid JWT without a live revocation check, on revocation, or on DB failure", async () => {
+    const token = await sign();
+    for (const isActive of [undefined, async () => false, async () => { throw new Error("synthetic storage outage"); }]) {
+      const verifier = createStrictTokenVerifier(work, config, { keyResolver, isActive });
+      assert.equal(await verifier(new Request(work.resourceUrl), token), undefined);
+    }
   });
 
   it("rejects non-RFC scope characters rather than normalizing them into permissions", async () => {

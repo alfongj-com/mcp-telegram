@@ -1,7 +1,8 @@
-import type { JWTVerifyGetKey } from "jose";
+import type { JWTPayload, JWTVerifyGetKey } from "jose";
 import { createMcpHandler, withMcpAuth } from "mcp-handler";
 import { getAccountConfig, REQUIRED_READ_SCOPE, type AccountId } from "../accounts";
 import { createTokenVerifier } from "../auth/verify-token";
+import { getBetterAuthServer, isAccountTokenActive } from "../auth/better-auth-server";
 import { GatewayConfigurationError, getGatewayConfig, type GatewayConfig } from "../config";
 import {
   internalErrorResponse,
@@ -15,6 +16,7 @@ const GATEWAY_VERSION = "0.1.0";
 
 export interface AccountHandlerDependencies {
   readonly keyResolver?: JWTVerifyGetKey;
+  readonly isActive?: (claims: JWTPayload) => Promise<boolean>;
 }
 
 export function createAccountMcpHandler(
@@ -38,7 +40,10 @@ export function createAccountMcpHandler(
 
   const authenticatedHandler = withMcpAuth(
     mcpHandler,
-    createTokenVerifier(account, config, { keyResolver: dependencies.keyResolver }),
+    createTokenVerifier(account, config, {
+      keyResolver: dependencies.keyResolver,
+      isActive: dependencies.isActive ?? ((claims) => isAccountTokenActive(getBetterAuthServer(accountId, config), account, claims)),
+    }),
     {
       required: true,
       requiredScopes: [REQUIRED_READ_SCOPE],

@@ -102,6 +102,14 @@ if (gatewayDeployment.installCommand !== "npm ci --ignore-scripts") {
 }
 
 const gatewayRoot = join(repositoryRoot, "apps", "vercel-gateway");
+const gatewayManifest = readJson(join(gatewayRoot, "package.json"));
+const authVersion = gatewayManifest.dependencies["better-auth"];
+for (const name of ["@better-auth/mcp", "@better-auth/oauth-provider", "@better-auth/passkey"]) {
+  if (!authVersion || gatewayManifest.dependencies[name] !== authVersion) fail("Better Auth package family must use the same reviewed exact version");
+}
+for (const required of ["AGENTS.md", "SECURITY.md", "apps/vercel-gateway/AUTH-PROVIDER-REVIEW.md", ".github/PULL_REQUEST_TEMPLATE.md"]) {
+  if (!existsSync(join(repositoryRoot, required))) fail(`missing security maintenance instructions: ${required}`);
+}
 for (const file of walk(gatewayRoot).filter((path) => [".ts", ".tsx", ".js", ".mjs"].includes(extname(path)))) {
   const source = readFileSync(file, "utf8");
   const display = relative(repositoryRoot, file);

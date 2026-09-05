@@ -55,7 +55,11 @@ npm run verify
 
 The first Vercel milestone intentionally exposes only an authenticated, read-only gateway status tool. It exists to verify OAuth discovery, audience isolation, protocol negotiation, and Grok/ChatGPT compatibility before any Telegram account or message data is connected.
 
-At this checkpoint, deployment is **status-only and denies all MCP access**: Descope authentication and Neon storage are provisioned, but real provider/agent login is not yet verified, Telegram is disconnected, and live worker startup is disabled. The production address is internet-reachable; Vercel Standard Protection covers preview/deployment URLs, not that address. The encrypted approval/outbox foundation is synthetic-tested but not wired to HTTP. Read jobs, the worker API, human approval UI, and live failure-injection tests remain. This is a security foundation, not a working Telegram connector yet.
+This branch now uses **self-hosted Better Auth with portable PostgreSQL authentication**, not a mandatory hosted identity vendor. Work/personal grants, issuers, keys, cookies and DB role/schema configuration remain separate. See [the auth review](./apps/vercel-gateway/AUTH-PROVIDER-REVIEW.md) for the five-minute access-token limit, disabled refresh tokens, and pending trusted owner enrollment/login UI.
+
+The earlier Vercel deployment is **status-only and denies all MCP access**. This source change does not itself migrate that deployment or remove the provisioned Descope integration. Telegram is disconnected and worker startup remains blocked. The production address is internet-reachable; Vercel Standard Protection covers preview/deployment URLs, not that address. The encrypted approval/outbox foundation is synthetic-tested but not wired to HTTP. Read jobs, the worker API, human approval UI, and live failure-injection tests remain. This is a security foundation, not a working connector yet.
+
+[AGENTS.md](./AGENTS.md) and the PR checklist require advisory/source review, exact compatible auth pins, real provider/PostgreSQL tests, and documented migration/recovery plans for dependency updates. An updater opening a PR is not sufficient evidence to merge it.
 
 See [SECURITY.md](./SECURITY.md) for the trust boundaries and release gates.
 

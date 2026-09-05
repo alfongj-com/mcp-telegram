@@ -1,31 +1,120 @@
-# Descope adapter checkpoint — 2026-09-05
+# Self-hosted Better Auth review — 2026-09-05
 
-The previous status gateway assumed WorkOS `client_id`, `openid`, and an origin-only issuer. Those were fixture assumptions, not evidence of a working provider. They have been replaced, not silently accepted as compatible with Descope.
+The owner requested open-source authentication without a mandatory hosted identity
+vendor. This branch replaces Descope with exact-pinned `better-auth`,
+`@better-auth/mcp`, `@better-auth/oauth-provider`, and `@better-auth/passkey` 1.7.2
+(MIT), using ordinary PostgreSQL through `pg`. Auth has no Neon/Descope API
+dependency. The separate inactive approval store still uses the Neon driver; this
+is not a claim that the entire project is portable.
 
-## Verified configuration, not yet verified login
+**Not an activated login service.** Production auth schemas/roles/keys, trusted owner
+enrollment/recovery, browser sign-in/consent pages, and actual client registration
+remain release gates. No email identity has been created or verified. Configured
+login/consent URLs are reserved for that work, not working UI pages. Do not open
+owner/client allowlists before those gates pass. Source migration does not modify
+old deployments or delete the provisioned Descope integration.
 
-Vercel Marketplace provisioned the Free `telegram-mcp-auth` integration. Its default generic issuer advertised `full-access`; that metadata alone did not establish least-privilege MCP resources. Two separate MCP Servers were created with `mcp:read` mandatory and `mcp:propose` optional. CIMD and DCR remain disabled and there are no application grants or allowlisted identities.
+## Implemented boundaries
 
-Public discovery was fetched successfully for both servers:
+- Work/personal have separate issuers, JWKS, encrypted signing keys, cookies, fixed
+  DB schemas and distinct runtime-role configuration. Resource URLs remain
+  `/mcp/work` and `/mcp/personal`. These are logical boundaries, not isolation from
+  a compromised shared process or database administrator.
+- Tokens require RS256, `typ=at+jwt`, exact issuer, singleton exact account audience,
+  allowlisted `sub` and `client_id`, matching `azp`, `sid`, `jti`, `iat`, `exp`,
+  and required scope. Maximum access lifetime: **300 seconds**. Proof-bound tokens
+  are rejected; request-proof verification is not implemented.
+- Every accepted MCP token also checks durable owner-session expiry/revocation,
+  client enablement/scopes/PKCE/consent policy, resource enablement/scopes,
+  client-resource linkage and matching consent. DB errors deny access. This does
+  not cancel already-running requests or implement individual JWT revocation:
+  token-only revocation is bounded by the five-minute expiry.
+- Authorization code + S256 PKCE only, exact pre-registered callbacks and consent.
+  DCR/CIMD, client/resource administration, machine grants, generic session JWT
+  endpoints, signup, passwords, social login and account linking are disabled.
+  There is no first-user-wins bootstrap or administrator fallback.
+- Passkey hooks enforce the cryptographically verified user-verification flag
+  before session creation or credential storage. Registration is not public.
+  Upstream 1.7.2 sets `requireUserVerification: false` in both verifiers, and
+  authentication options default to `preferred`; setting only
+  `authenticatorSelection` is insufficient. Our wrapper returns `required`
+  options and server-side hooks reject missing/false signed UV.
+- Owner cookies are HttpOnly, secure on HTTPS, SameSite=Lax, one-hour lifetime,
+  account-namespaced, with cookie-cache authentication disabled. Owner API writes
+  require the canonical Origin and reject bearer authentication. Browser JSON
+  omits the session token. OAuth consent does NOT approve a Telegram send.
+- The HTTP wrapper allows only reviewed endpoints; checks origins, methods,
+  clients/resources/grants before initialization; strips forwarding/IP headers;
+  bounds JSON/form bodies to 32 KiB and five-second reads; normalizes errors; and
+  prevents caching/framing. Logs are content-free.
+- Rate limits use durable DB rows and a fixed private-account bucket, not a
+  spoofable IP header. An attacker can exhaust that global bucket; edge protection,
+  DB cleanup and load tests remain availability gates. Exact concurrent quota
+  enforcement by the upstream rate limiter has not been established.
 
-- Project: `P3ItymEG1A2aKBJBhSqTj8bcrcyQ`
-- Work: `RS3Iu0LUBZYJWWNRbZRK0Ol3jiOGC`
-- Personal: `RS3Iu1MbqdEbzBfFLWIUpzy4BrEeN`
+## Refresh is deliberately disabled
 
-These are public identifiers, not credentials. Both live documents advertise the expected separate full issuer, the same project JWKS URL, both intended scopes, authorization-code flow, and S256 PKCE. No Telegram credentials, real OAuth bearer token, or message content was involved.
+The [rotation advisory](https://github.com/better-auth/better-auth/security/advisories/GHSA-392p-2q2v-4372)
+documents a now-fixed concurrent-redemption flaw. Separately, installed 1.7.2 still
+has an `invalidate-family-race` TODO: multiple deletes in the invalidation
+path are not atomic with concurrent token minting. This caveat is not a claim that
+1.7.2 is affected by the advisory's original fixed vulnerability.
 
-## Source-backed adapter choices
+We expose neither `offline_access` nor refresh grants, and reject refresh at the
+HTTP boundary. Agents must reauthorize after five minutes; actual Grok/ChatGPT
+handling is unverified. Restore refresh only after source review and real PG tests
+of rotation, replay, concurrent mint/revocation, scope narrowing and cross-account
+rejection. Do not quietly lengthen access lifetimes to work around this limitation.
 
-- [Descope discovery documentation](https://docs.descope.com/agentic-identity-hub/core-components/mcp-servers/discovery-url) specifies per-server issuers and project-shared signing keys. Signature validation alone therefore cannot isolate accounts; the issuer and resource audience are both mandatory.
-- [Descope's own bearer middleware](https://github.com/descope/mcp-express/blob/main/src/middleware/bearerAuth.ts) uses signed `azp` for the OAuth client identity and `scope` for permissions. This gateway uses that profile without accepting client-supplied identity substitutes.
-- [Registration documentation](https://docs.descope.com/agentic-identity-hub/mcp-servers/registration-methods) distinguishes automatic registration from pre-registration. The latter needs an explicit resource policy. Registration is not a substitute for this gateway's owner/client allowlists.
+## Evidence and maintenance
 
-## Still required before public activation
+- [Current MCP plugin](https://better-auth.com/docs/plugins/mcp), not the deprecated
+  embedded plugin; [OAuth provider](https://better-auth.com/docs/plugins/oauth-provider).
+- [Passkey hooks](https://better-auth.com/docs/plugins/passkey), checked against
+  installed source. Tests use signed ES256 WebAuthn assertions with and without UV.
+- [PostgreSQL adapter](https://better-auth.com/docs/adapters/postgresql). Runtime
+  uses durable PG; tests inject isolated SQLite or explicit synthetic PG only.
+- [Resource-widening advisory](https://github.com/better-auth/better-auth/security/advisories/GHSA-p2fr-6hmx-4528):
+  reviewed newer implementation plus gateway resource/scope regression checks.
 
-1. Choose and verify the owner's login identity; console-admin SSO is not an MCP-user login.
-2. Register the actual target client with exact callbacks, explicit user consent, short-lived access tokens, and PKCE. Any automatic registration change must be reviewed; don't auto-allowlist newly registered clients.
-3. Verify an actual signed token's subject, authorized party, type, issuer, audience shape, lifetime, and scopes without exposing the token in logs or Git. A singleton audience array is allowed; additional project/resource audiences are not.
-4. Exercise discovery, code exchange, refresh, revocation, and both account grants with the real agent. Test cross-account, wrong-client, missing-scope, expired, and revoked credentials.
-5. Configure independent human browser authorization for approvals. MCP tokens must never authorize the approval endpoint, and an owner session alone must not approve without an explicit CSRF-protected action over the exact immutable payload.
+`npm test` exercises real provider discovery, consent, PKCE, JWT issuance, invalid
+verifier/redirect/resource/scope, concurrent code redemption/replay, revocation and
+both account directions. Synthetic SQL/authenticator tests are not real browser,
+device or agent compatibility. `npm run test:auth:postgres` additionally exercises
+migrations and code redemption using independent PG pools and account schemas.
+The additional CI service/job is prepared locally with a digest-pinned PostgreSQL
+image and no production secrets. Publishing that workflow change is pending GitHub
+workflow permissions/browser access; the explicit live synthetic PG check has
+passed manually. Existing CI runs the expanded default component suite.
 
-All local JWT tests use generated signing keys. Passing them verifies enforcement logic, not Descope or Grok end-to-end compatibility.
+Source typechecking remains strict. `skipLibCheck` applies to third-party
+declarations: the current package family references unused Bun/Cloudflare types
+and has unrelated declaration errors. It does not disable application checks or
+runtime validation. Reassess this exception on upgrades.
+
+## Remaining deployment and activation work
+
+1. Review generated SQL offline. Provision separately owned schemas and DML-only
+   runtime roles `telegram_auth_work` / `telegram_auth_personal`, without
+   ownership/DDL, cross-schema access or admin memberships. Test actual grants,
+   not just role names. Never migrate from HTTP, builds or imports.
+2. Install distinct random 32-byte auth secrets and role-specific DB URLs using
+   `sslmode=verify-full`, with no ambient `DATABASE_URL` fallback. Review Fluid
+   Compute pool cleanup/ceilings. Rotating the auth secret can invalidate sessions
+   and encrypted signing keys; plan key rotation/export/restore explicitly.
+3. Implement trusted passkey enrollment, second-device/security-key recovery,
+   browser login/consent and expiry/CSRF tests. Email may be an owner contact/label,
+   not an authorization ID or mandatory email-delivery service.
+4. Pre-register actual agents with exact callbacks and independent grants; test
+   complete remote MCP flows before allowlisting. DCR/CIMD stay off unless a
+   client needs them and the additional attack surface is separately reviewed.
+5. Test migrations, revocation, backup/restore, quotas under contention,
+   expired-row/key cleanup and alerts. Verify updater coverage of nested locks
+   and CI image/action pins. Never auto-merge security-sensitive dependencies
+   solely because an updater or audit passes.
+6. Cut over an application-locked deployment and verify live challenges/metadata
+   and denied requests. Then disconnect only this project's obsolete Descope
+   resources/environment values; do not delete unrelated integration data.
+
+See root `AGENTS.md`, `SECURITY.md`, and the PR checklist. Automatic updates do not
+make risk assessment, upgrade testing or recovery automatic.
